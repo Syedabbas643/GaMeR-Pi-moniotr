@@ -30,6 +30,7 @@ function createApp() {
 
 app.use(express.json());
 app.use(express.static(PUBLIC_DIR));
+const HISTORY_FILE = path.join(__dirname, "motorHistory.json");
 
 // TODO: Replace with your ESP8266's actual IP address assigned by your router
 
@@ -53,7 +54,6 @@ const tankReadings = [];
 const MAX_TANK_READINGS = 30;
 
 let motorHistory = loadMotorHistory();
-const HISTORY_FILE = path.join(__dirname, "motorHistory.json");
 const MAX_MOTOR_HISTORY = 30;
 const MOTOR_START_PERCENTAGE = 20;
 const MOTOR_STOP_PERCENTAGE = 90;
