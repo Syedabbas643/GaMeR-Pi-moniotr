@@ -344,7 +344,8 @@ app.get("/api/netrunner", (req, res) => {
                 minimum_cm: TANK_MIN_CM,
                 maximum_cm: TANK_MAX_CM
             }
-        }
+        },
+        motorhistory: motorHistory
     };
 
 
@@ -476,10 +477,23 @@ function calculateTankPercentage(distanceCm) {
 function formatRunningTime(milliseconds) {
     const totalSeconds = Math.floor(milliseconds / 1000);
 
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
 
-    return `${hours}h ${minutes}m`;
+    return `${minutes}m ${seconds}s`;
+}
+
+function formatDateTime(date) {
+    const pad = (n) => String(n).padStart(2, "0");
+
+    const year = date.getFullYear();
+    const month = pad(date.getMonth() + 1); // Months are 0-indexed (0 = Jan)
+    const day = pad(date.getDate());
+    const hours = pad(date.getHours());
+    const minutes = pad(date.getMinutes());
+    const seconds = pad(date.getSeconds());
+
+    return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
 }
 
 function evaluateTankMotorControl(percentage) {
@@ -588,7 +602,7 @@ function setMotorState(targetState, callback = () => {}) {
         if (targetState === "ON") {
 
             motorCurrentRun = {
-                startTime: now.toISOString(),
+                startTime: formatDateTime(now),
                 endTime: null,
                 runningTimeMs: null,
                 runningTime: null
@@ -603,8 +617,7 @@ function setMotorState(targetState, callback = () => {}) {
 
                 const completedRun = {
                     startTime: motorCurrentRun.startTime,
-                    endTime: now.toISOString(),
-                    runningTimeMs: duration,
+                    endTime: formatDateTime(now),
                     runningTime: formatRunningTime(duration)
                 };
 

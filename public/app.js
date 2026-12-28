@@ -123,8 +123,6 @@ async function loadStats() {
     const hddStorage = (data.storage?.hdd || []).filter(d => d.mount !== "/boot/firmware");
     renderStorage(hddStorage, "storage-hdd");
     updateHddPie(hddStorage);
-    //renderStorage(data.storage?.sd || [], "storage-sd");
-    //updateSdPie(data.storage?.sd || []);
 
     const networkDiv = document.getElementById("network");
     const bandwidth = data.network.bandwidth || {};
@@ -282,6 +280,7 @@ async function checkPCStatus() {
 
   const roomStatusElement = document.getElementById("pcroomStatus");
   const roomRangeElement = document.getElementById("pcroomStatusrange");
+  const motorStatusElement = document.getElementById("motorrunhistory");
 
   try {
 
@@ -342,7 +341,7 @@ async function checkPCStatus() {
     }
 
 
-    const tank = data?.tank;
+  const tank = data?.tank;
 
     if (tank) {
 
@@ -394,6 +393,25 @@ async function checkPCStatus() {
             status.textContent = "MOTOR : " + tank.motorstatus;
         }
     }
+
+    const motorHistory = data?.motorhistory;
+
+if (motorStatusElement && Array.isArray(motorHistory) && motorHistory.length > 0) {
+    const lastThree = motorHistory.slice(0, 3);
+
+    motorStatusElement.innerHTML = lastThree
+        .map((run) => {
+            return `
+                <div class="history-item">
+                    <span>${run.startTime || "-"}</span>
+                    <span><strong>${run.runningTime || "-"}</strong></span>
+                </div>
+            `;
+        })
+        .join("");
+} else if (motorStatusElement) {
+    motorStatusElement.innerHTML = "<div>No motor history yet.</div>";
+}
 
 
   } catch (error) {
