@@ -2,6 +2,8 @@ const express = require("express");
 const net = require('net');
 const dgram = require("dgram");
 const os = require("os");
+const fs = require("fs");
+const path = require("path");
 const { NODE_ENV, PUBLIC_DIR, METRICS_INTERVAL_MS, DISABLE_SQLITE } = require("./config");
 const { createStatsCollector } = require("./stats");
 const { initDatabase, getHistory, execSql } = require("./db/sqlite");
@@ -50,7 +52,8 @@ const TANK_MAX_CM = 110;
 const tankReadings = [];
 const MAX_TANK_READINGS = 30;
 
-const motorHistory = [];
+let motorHistory = loadMotorHistory();
+const HISTORY_FILE = path.join(__dirname, "motorHistory.json");
 const MAX_MOTOR_HISTORY = 30;
 const MOTOR_START_PERCENTAGE = 20;
 const MOTOR_STOP_PERCENTAGE = 90;
@@ -65,6 +68,11 @@ let motorrelayResponseBuffer = "";
 
 const MAX_RANGE_CM = 280;
 let nearTriggerLatched = false;
+
+const SCHEDULE_CHECK_INTERVAL = 12 * 60 * 60 * 1000; // 12 hours in milliseconds
+const SCHEDULED_START_PERCENTAGE = 90;
+
+let scheduledCheckTimer = null;
 
 // ==========================================
 // HMMd S3KM1110 SENSOR
@@ -431,6 +439,29 @@ let latestTankData = {
     device: "tank_sensor"
 };
 
+function loadMotorHistory() {
+    try {
+        if (fs.existsSync(HISTORY_FILE)) {
+            const rawData = fs.readFileSync(HISTORY_FILE, "utf8");
+            const parsed = JSON.parse(rawData);
+            return Array.isArray(parsed) ? parsed : [];
+        }
+    } catch (err) {
+        console.error("Failed to load motor history from disk:", err.message);
+    }
+    return [];
+}
+
+function saveMotorHistory() {
+    try {
+        const tempFile = `${HISTORY_FILE}.tmp`;
+        fs.writeFileSync(tempFile, JSON.stringify(motorHistory, null, 2), "utf8");
+        fs.renameSync(tempFile, HISTORY_FILE);
+    } catch (err) {
+        console.error("Failed to save motor history to disk:", err.message);
+    }
+}
+
 function calculateTankPercentage(distanceCm) {
 
     let percentage =
@@ -527,7 +558,7 @@ function evaluateTankMotorControl(percentage) {
 
 function setMotorState(targetState, callback = () => {}) {
 
-    keepEspConnectionAlive()
+    keepEspConnectionAlive();
 
     if (motorCommandPending) {
         return callback(new Error("Motor command already in progress"));
@@ -582,6 +613,9 @@ function setMotorState(targetState, callback = () => {}) {
                 if (motorHistory.length > MAX_MOTOR_HISTORY) {
                     motorHistory.pop();
                 }
+
+                // Persist updated history to storage
+                saveMotorHistory();
 
                 motorCurrentRun = null;
             }
@@ -777,6 +811,80 @@ function sendRelayCommand(hexString, callback) {
 
     });
 }
+
+function checkScheduledTankTopUp(percentage) {
+
+    if (typeof percentage !== "number" || !Number.isFinite(percentage)) {
+        console.warn("Scheduled check skipped: Invalid tank percentage.");
+        return;
+    }
+
+    // Only start if level is below 90% and motor is not already running
+    if (
+        percentage < SCHEDULED_START_PERCENTAGE &&
+        motorState !== "ON" &&
+        !motorRunTimedOut
+    ) {
+
+        console.log(`12-hour check: Tank level is ${percentage}% (< ${SCHEDULED_START_PERCENTAGE}%). Starting motor.`);
+
+        turnRelayOn((err) => {
+
+            if (err) {
+                console.error("Scheduled motor ON failed:", err.message);
+                return;
+            }
+
+            // Clear any previous safety timer
+            clearTimeout(motorSafetyTimer);
+
+            console.log("Motor safety timer started: 10 minutes");
+
+            motorSafetyTimer = setTimeout(() => {
+
+                console.log("10-minute runtime reached! Stopping motor.");
+
+                // Prevent automatic restart while tank remains low
+                motorRunTimedOut = true;
+
+                turnRelayOff((err) => {
+                    if (err) {
+                        console.error("Safety motor OFF failed:", err.message);
+                    } else {
+                        console.log("Motor stopped by safety timer.");
+                    }
+                });
+
+            }, MOTOR_MAX_RUNTIME);
+
+        });
+
+    } else {
+        console.log(
+            `12-hour check: No action needed (Level: ${percentage}%, Motor: ${motorState}, TimedOut: ${motorRunTimedOut})`
+        );
+    }
+}
+
+/**
+ * Starts the 12-hour recurring interval.
+ * @param {Function} getCurrentPercentage - A function that returns the latest tank percentage
+ */
+function startScheduledTopUpMonitor(getCurrentPercentage) {
+    // Clear any existing interval so you don't create duplicates
+    if (scheduledCheckTimer) {
+        clearInterval(scheduledCheckTimer);
+    }
+
+    console.log("12-hour scheduled tank check monitor started.");
+
+    scheduledCheckTimer = setInterval(() => {
+        const currentPercentage = calculateTankPercentage(distance_cm);
+        checkScheduledTankTopUp(currentPercentage);
+    }, SCHEDULE_CHECK_INTERVAL);
+}
+
+startScheduledTopUpMonitor(() => latestTankData.percentage);
 
 app.post("/api/tank/distance", (req, res) => {
 
