@@ -123,6 +123,9 @@ async function loadStats() {
     const hddStorage = (data.storage?.hdd || []).filter(d => d.mount !== "/boot/firmware");
     renderStorage(hddStorage, "storage-hdd");
     updateHddPie(hddStorage);
+    const sdStorage = (data.storage?.sd || []).filter(d => d.mount !== "/boot/firmware");
+    renderStorage(sdStorage, "storage-hdd");
+    updateHddPie(sdStorage);
 
     const networkDiv = document.getElementById("network");
     const bandwidth = data.network.bandwidth || {};
